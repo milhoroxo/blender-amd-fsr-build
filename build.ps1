@@ -87,10 +87,14 @@ Show-DiskSpace
 Write-Host '::endgroup::'
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $vs) { throw 'The runner has no Visual Studio C++ toolchain' }
+$vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) { throw 'The runner has no Visual Studio 2022 C++ toolchain' }
 Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
-Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64 -vcvars_ver=14.44'
+if ($env:VCToolsVersion -notlike '14.44.*') {
+    throw "Expected MSVC 14.44, found $env:VCToolsVersion"
+}
+Write-Host "Using MSVC $env:VCToolsVersion with ROCm 7.2.1"
 
 Write-Host '::group::Configure Blender'
 cmake -S $source -B $build -G Ninja `
@@ -104,6 +108,9 @@ cmake -S $source -B $build -G Ninja `
 Write-Host '::endgroup::'
 
 $env:NINJA_STATUS = '[%f/%t %e s] '
+Write-Host '::group::Compile HIP and HIP-RT kernels for gfx1200'
+cmake --build $build --target cycles_kernel_hip cycles_kernel_hiprt --parallel 2
+Write-Host '::endgroup::'
 cmake --build $build --parallel 4
 Show-DiskSpace
 cmake --install $build --config Release
