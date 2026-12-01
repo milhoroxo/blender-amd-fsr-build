@@ -1,0 +1,69 @@
+--- a/intern/cycles/integrator/denoiser_fsr.cpp
++++ b/intern/cycles/integrator/denoiser_fsr.cpp
+@@ -48,27 +48,8 @@
+ 
+ namespace {
+ 
+-/* Dynamic HIP external memory & semaphore interop structs (matching ROCm 7.2 hip_runtime_api.h). */
+-struct HipExtMemHandleDesc {
+-  int type; /* 4 = hipExternalMemoryHandleTypeD3D12Resource */
+-  union {
+-    int fd;
+-    struct {
+-      void *handle;
+-      const void *name;
+-    } win32;
+-    const void *nvSciBufObject;
+-  } handle;
+-  unsigned long long size;
+-  unsigned int flags; /* 1 = hipExternalMemoryDedicated */
+-};
+-
+-struct HipExtMemBufferDesc {
+-  unsigned long long offset;
+-  unsigned long long size;
+-  unsigned int flags;
+-};
+-
++/* hipew already declares the external memory descriptors. These semaphore descriptors
++ * follow the HIP SDK layout, as the corresponding functions are loaded dynamically. */
+ struct HipExtSemHandleDesc {
+   int type; /* 4 = hipExternalSemaphoreHandleTypeD3D12Fence */
+   union {
+@@ -120,10 +101,11 @@
+   unsigned int reserved[16];
+ };
+ 
+-using PfnHipImportExternalMemory = int (*)(void **extMem_out, const HipExtMemHandleDesc *desc);
++using PfnHipImportExternalMemory = int (*)(void **extMem_out,
++                                            const hipExternalMemoryHandleDesc *desc);
+ using PfnHipExternalMemoryGetMappedBuffer = int (*)(void **devPtr,
+                                                     void *extMem,
+-                                                    const HipExtMemBufferDesc *desc);
++                                                    const hipExternalMemoryBufferDesc *desc);
+ using PfnHipDestroyExternalMemory = int (*)(void *extMem);
+ using PfnHipImportExternalSemaphore = int (*)(void **extSem_out,
+                                               const HipExtSemHandleDesc *desc);
+@@ -338,10 +320,10 @@
+     }
+ 
+     auto &loader = get_loader();
+-    HipExtMemHandleDesc hdesc = {};
+-    hdesc.type = 4; /* hipExternalMemoryHandleTypeD3D12Resource */
++    hipExternalMemoryHandleDesc hdesc = {};
++    hdesc.type = hipExternalMemoryHandleTypeD3D12Resource;
+     hdesc.handle.win32.handle = nt_handle;
+-    hdesc.size = buf_size;
++    hdesc.size = dev->GetResourceAllocationInfo(0, 1, &bd).SizeInBytes;
+     hdesc.flags = 1; /* hipExternalMemoryDedicated */
+ 
+     if (loader.hip_import_ext_mem(&hip_ext_mem, &hdesc) != 0 || hip_ext_mem == nullptr) {
+@@ -349,7 +331,7 @@
+       return false;
+     }
+ 
+-    HipExtMemBufferDesc mdesc = {};
++    hipExternalMemoryBufferDesc mdesc = {};
+     mdesc.offset = 0;
+     mdesc.size = buf_size;
+     mdesc.flags = 0;
